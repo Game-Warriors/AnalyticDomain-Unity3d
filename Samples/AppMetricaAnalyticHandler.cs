@@ -1,25 +1,19 @@
-﻿using GameWarriors.AnalyticDomain.Abstraction;
+#if APPMETRICA
+using GameWarriors.AnalyticDomain.Abstraction;
+using GameWarriors.AnalyticDomain.Constants;
+using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace Managements.Handlers.Analytics
 {
-#if APPMETRICA
-    public class AppMetricaAnalyticHandler : IAnalyticHandler,ILevelAnalytic, IShopAnalytic, IResourceAnalytic, ICustomAnalytic
+    public class AppMetricaAnalyticHandler : IAnalyticHandler, ILevelAnalytic, IShopAnalytic, IResourceAnalytic, ICustomAnalytic
     {
-        private readonly Dictionary<string, object> CUSTOME_EVENT1;
-        private readonly Dictionary<string, object> CUSTOME_EVENT2;
-        private readonly Dictionary<string, object> CUSTOME_EVENT3;
-
-        public EAnalyticType AnalyticType => EAnalyticType.AppMetrica;
+        public string AnalyticType => AnalyticProvider.AppMetrica;
 
         public AppMetricaAnalyticHandler(string startAnalyticEvent)
         {
-
-            CUSTOME_EVENT1 = new Dictionary<string, object>(1);
-            CUSTOME_EVENT2 = new Dictionary<string, object>(2);
-            CUSTOME_EVENT3 = new Dictionary<string, object>(3);
-
             if (!string.IsNullOrEmpty(startAnalyticEvent))
                 AppMetrica.Instance.ReportEvent(startAnalyticEvent);
         }
@@ -29,83 +23,127 @@ namespace Managements.Handlers.Analytics
             return Task.CompletedTask;
         }
 
+        IEnumerable IAnalyticHandler.LoadingEnumerable()
+        {
+            yield break;
+        }
+
+        void IAnalyticHandler.SetABTestTag(string abTestTag)
+        {
+        }
 
         public void CustomEvent(string eventName)
         {
             AppMetrica.Instance.ReportEvent(eventName);
         }
 
-        void ICustomAnalytic.CustomEvent(string eventName, string param1Name, object param1)
+        public void CustomEvent<T1>(string eventName, string param1Name, T1 param1)
+            where T1 : IConvertible
         {
-            CUSTOME_EVENT1.Clear();
-            CUSTOME_EVENT1.Add(param1Name, param1);
-            AppMetrica.Instance.ReportEvent(eventName, CUSTOME_EVENT1);
+            CustomEvent(eventName, (param1Name, param1));
         }
 
-        void ICustomAnalytic.CustomEvent(string eventName, string param1Name, object param1, string param2Name, object param2)
+        public void CustomEvent<T1, T2>(string eventName, string param1Name, T1 param1, string param2Name, T2 param2)
+            where T1 : IConvertible where T2 : IConvertible
         {
-            CUSTOME_EVENT2.Clear();
-            CUSTOME_EVENT2.Add(param1Name, param1);
-            CUSTOME_EVENT2.Add(param2Name, param2);
-            AppMetrica.Instance.ReportEvent(eventName, CUSTOME_EVENT2);
+            CustomEvent(eventName, (param1Name, param1), (param2Name, param2));
         }
 
-        public void CustomEvent(string eventName, string param1Name, object param1, string param2Name, object param2, string param3Name, object param3)
+        public void CustomEvent<T1, T2, T3>(string eventName, string param1Name, T1 param1, string param2Name, T2 param2, string param3Name, T3 param3)
+            where T1 : IConvertible where T2 : IConvertible where T3 : IConvertible
         {
-            CUSTOME_EVENT3.Clear();
-            CUSTOME_EVENT3.Add(param1Name, param1);
-            CUSTOME_EVENT3.Add(param2Name, param2);
-            CUSTOME_EVENT3.Add(param3Name, param3);
-            AppMetrica.Instance.ReportEvent(eventName, CUSTOME_EVENT3);
+            CustomEvent(eventName, (param1Name, param1), (param2Name, param2), (param3Name, param3));
         }
 
-        void IAnalyticHandler.SetABTestTag(string abTestTag)
+        public void CustomEvent<T1, T2, T3, T4>(string eventName, string param1Name, T1 param1, string param2Name, T2 param2, string param3Name, T3 param3, string param4Name, T4 param4)
+            where T1 : IConvertible where T2 : IConvertible where T3 : IConvertible where T4 : IConvertible
         {
-
+            CustomEvent(eventName, (param1Name, param1), (param2Name, param2), (param3Name, param3), (param4Name, param4));
         }
 
-        void IShopAnalytic.ShopOpen(string location)
+        public void CustomEvent(string eventName, params (string paramName, IConvertible param)[] items)
         {
-            AppMetrica.Instance.ReportEvent("ShopOpen", new Dictionary<string, object>() { { "Location", location } });
+            var parameters = new Dictionary<string, object>(items.Length);
+            foreach (var item in items)
+                parameters[item.paramName] = item.param;
+
+            AppMetrica.Instance.ReportEvent(eventName, parameters);
         }
 
-        void IShopAnalytic.ShopPackClick(string itemName, string location)
+        void IShopAnalytic.ShopOpen(string placement)
         {
-            AppMetrica.Instance.ReportEvent("ShopPackClick", new Dictionary<string, object>() { { "PackName", itemName }, { "Location", location } });
+            CustomEvent("ShopOpen", ("Location", placement));
         }
 
-        void IShopAnalytic.PurchaseShopPack(string itemName, string purchaseId, string currencyId, float price, string location, string transactionId)
+        void IShopAnalytic.ShopPackClick(string sku, string packName)
         {
-            AppMetrica.Instance.ReportRevenue(new YandexAppMetricaRevenue((decimal)price, currencyId));
-            AppMetrica.Instance.ReportEvent("Purchase", new Dictionary<string, object>() { { "PackName", itemName }, { "PurchaseId", purchaseId }, { "CurrencyId", currencyId }, { "Price", price }, { "Location", location }, { "TransactionId", transactionId } });
+            CustomEvent("ShopPackClick", ("PurchaseId", sku), ("PackName", packName));
+        }
+
+        void IShopAnalytic.PurchaseStartSuccess(string sku, string packName, string currency, double price, string orderId)
+        {
+            CustomEvent("PurchaseStartSuccess", ("PurchaseId", sku), ("PackName", packName),
+                ("CurrencyId", currency), ("Price", price), ("TransactionId", orderId));
+        }
+
+        void IShopAnalytic.PurchaseStartFailed(string sku, string packName, string reason)
+        {
+            CustomEvent("PurchaseStartFailed", ("PurchaseId", sku), ("PackName", packName), ("Reason", reason));
+        }
+
+        void IShopAnalytic.PurchaseSuccessResult(string sku, string packName, string currency, double price, string orderId)
+        {
+            CustomEvent("PurchaseSuccessResult", ("PurchaseId", sku), ("PackName", packName),
+                ("CurrencyId", currency), ("Price", price), ("TransactionId", orderId));
+        }
+
+        void IShopAnalytic.PurchaseFailedResult(string sku, string packName, string currency, double price, string orderId, string reason)
+        {
+            CustomEvent("PurchaseFailedResult", ("PurchaseId", sku), ("PackName", packName),
+                ("CurrencyId", currency), ("Price", price), ("TransactionId", orderId), ("Reason", reason));
+        }
+
+        void IShopAnalytic.PurchaseComplete(string sku, string packName, string currency, double price, string orderId)
+        {
+            AppMetrica.Instance.ReportRevenue(new YandexAppMetricaRevenue((decimal)price, currency));
+            CustomEvent("Purchase", ("PurchaseId", sku), ("PackName", packName),
+                ("CurrencyId", currency), ("Price", price), ("TransactionId", orderId));
         }
 
         void IResourceAnalytic.EarnCurrency(string currencyType, int count, string earnType, string gainType)
         {
-            AppMetrica.Instance.ReportEvent("EarnCurrency", new Dictionary<string, object>() { { "CurrencyId", currencyType }, { "Count", count }, { "EarnType", earnType }, { "GainType", gainType } });
+            CustomEvent("EarnCurrency", ("CurrencyId", currencyType), ("Count", count), ("EarnType", earnType), ("GainType", gainType));
         }
 
-        void IResourceAnalytic.SpendCurrency(string currencyType, int count, string action, string type)
+        void IResourceAnalytic.SpendCurrency(string currencyType, int count, string spendType, string spendMeta)
         {
-            AppMetrica.Instance.ReportEvent("SpendCurrency", new Dictionary<string, object>() { { "CurrencyId", currencyType }, { "Count", count }, { "Action", action }, { "ItemType", type } });
+            CustomEvent("SpendCurrency", ("CurrencyId", currencyType), ("Count", count), ("Action", spendType), ("ItemType", spendMeta));
         }
 
-        void IShopAnalytic.PurchaseShopPack(string packId)
+        void ILevelAnalytic.StartLevel(string levelId, int levelIndex, int? score)
         {
-            AppMetrica.Instance.ReportEvent("PurchaseShopPack", new Dictionary<string, object>() { { "PurchaseId", packId } });
+            ReportLevelEvent("level_start", levelId, levelIndex, score);
         }
 
-        void ILevelAnalytic.StartLevel(string levelId, int levelIndex)
+        void ILevelAnalytic.LevelCompleted(string levelId, int levelIndex, int? score)
         {
-            AppMetrica.Instance.ReportEvent("level_start", new Dictionary<string, object>() { { "level_name", levelId }, { "level_number", levelIndex } });
-            AppMetrica.Instance.SendEventsBuffer();
+            ReportLevelEvent("level_finish", levelId, levelIndex, score);
         }
 
-        void ILevelAnalytic.LevelCompleted(string levelId, int levelIndex)
+        void ILevelAnalytic.LevelFailed(string levelId, int levelIndex, int? score)
         {
-            AppMetrica.Instance.ReportEvent("level_finish", new Dictionary<string, object>() { { "level_name", levelId }, { "level_number", levelIndex } });
+            ReportLevelEvent("level_fail", levelId, levelIndex, score);
+        }
+
+        private void ReportLevelEvent(string eventName, string levelId, int levelIndex, int? score)
+        {
+            if (score.HasValue)
+                CustomEvent(eventName, ("level_name", levelId), ("level_number", levelIndex), ("score", score.Value));
+            else
+                CustomEvent(eventName, ("level_name", levelId), ("level_number", levelIndex));
+
             AppMetrica.Instance.SendEventsBuffer();
         }
     }
-#endif
 }
+#endif

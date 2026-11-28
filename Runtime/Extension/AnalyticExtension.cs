@@ -168,13 +168,17 @@ namespace GameWarriors.AnalyticDomain.Extension
         }
 
 
-        public static void ShopPackClick(this IAnalytic analytics, string itemName,
-            string purchaseId, string location)
+        public static void ShopPackClick(this IAnalytic analytics, string sku, string packName)
         {
             foreach (var item in analytics.ShopAnalytics)
             {
-                item.ShopPackClick(itemName, location);
+                item.ShopPackClick(sku, packName);
             }
+        }
+
+        public static void ShopPackClick(this IAnalytic analytics, string itemName, string purchaseId, string location)
+        {
+            analytics.ShopPackClick(purchaseId, itemName);
         }
 
         public static void OpenShop(this IAnalytic analytic, string location)

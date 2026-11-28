@@ -1,51 +1,65 @@
-﻿using GameWarriors.AnalyticDomain.Abstraction;
+#if FIREBASE
+using Firebase;
+using Firebase.Analytics;
+using GameWarriors.AnalyticDomain.Abstraction;
+using GameWarriors.AnalyticDomain.Constants;
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading.Tasks;
+using UnityEngine;
 
 namespace Managements.Handlers.Analytics
 {
-#if FIREBASE
-    using Firebase.Analytics;
-    using System;
-    using System.Globalization;
-    using System.Threading.Tasks;
-
     public class FirebaseAnalyticHandler : IAnalyticHandler, ILevelAnalytic, IShopAnalytic, IResourceAnalytic, ICustomAnalytic
     {
-        private readonly string Start_Analytic_Event;
+        private readonly string _startAnalyticEvent;
+#if !DEVELOPMENT
+        private Task _loadingTask;
+#endif
 
-        public EAnalyticType AnalyticType => EAnalyticType.Firebase;
+        public string AnalyticType => AnalyticProvider.Firebase;
 
         public FirebaseAnalyticHandler(string startAnalyticEvent)
         {
-            Start_Analytic_Event = startAnalyticEvent;
+            _startAnalyticEvent = startAnalyticEvent;
         }
 
         Task IAnalyticHandler.Loading()
         {
-#if !DEVELOPMENT
-            return Firebase.FirebaseApp.CheckAndFixDependenciesAsync().ContinueWith(task =>
-            {
-                var dependencyStatus = task.Result;
-                if (dependencyStatus == Firebase.DependencyStatus.Available)
-                {
-                    FirebaseAnalytics.SetAnalyticsCollectionEnabled(true);
-                    // Create and hold a reference to your FirebaseApp,
-                    // where app is a Firebase.FirebaseApp property of your application class.
-                    //   app = Firebase.FirebaseApp.DefaultInstance;
-                    //Debug.Log("Firebase Initialized");
-
-                    // Set a flag here to indicate whether Firebase is ready to use by your app.
-                    if (!string.IsNullOrEmpty(Start_Analytic_Event))
-                        FirebaseAnalytics.LogEvent(Start_Analytic_Event);
-                }
-                else
-                {
-                    UnityEngine.Debug.LogError(string.Format("Could not resolve all Firebase dependencies: {0}", dependencyStatus));
-                    // Firebase Unity SDK is not safe to use here.
-                }
-            });
-#else
+#if DEVELOPMENT
             return Task.CompletedTask;
+#else
+            return _loadingTask ?? (_loadingTask = InitializeAsync());
 #endif
+        }
+
+        IEnumerable IAnalyticHandler.LoadingEnumerable()
+        {
+            Task loading = ((IAnalyticHandler)this).Loading();
+            while (!loading.IsCompleted)
+                yield return null;
+
+            loading.GetAwaiter().GetResult();
+        }
+
+        private async Task InitializeAsync()
+        {
+            DependencyStatus status = await FirebaseApp.CheckAndFixDependenciesAsync();
+            if (status != DependencyStatus.Available)
+            {
+                Debug.LogError($"Could not resolve Firebase dependencies: {status}");
+                return;
+            }
+
+            FirebaseAnalytics.SetAnalyticsCollectionEnabled(true);
+            if (!string.IsNullOrEmpty(_startAnalyticEvent))
+                FirebaseAnalytics.LogEvent(_startAnalyticEvent);
+        }
+
+        void IAnalyticHandler.SetABTestTag(string abTestTag)
+        {
         }
 
         void ICustomAnalytic.CustomEvent(string eventName)
@@ -55,84 +69,159 @@ namespace Managements.Handlers.Analytics
 
         void ICustomAnalytic.CustomEvent<T1>(string eventName, string param1Name, T1 param1)
         {
-            FirebaseAnalytics.LogEvent(eventName, CreateParameter<T1>(param1Name, param1));
+            LogCustomEvent(eventName, (param1Name, param1));
         }
 
-        void ICustomAnalytic.CustomEvent<T1,T2>(string eventName, string param1Name, T1 param1, string param2Name, T2 param2)
+        void ICustomAnalytic.CustomEvent<T1, T2>(string eventName, string param1Name, T1 param1, string param2Name, T2 param2)
         {
-            FirebaseAnalytics.LogEvent(eventName, CreateParameter<T1>(param1Name, param1), CreateParameter<T2>(param2Name, param2));
+            LogCustomEvent(eventName, (param1Name, param1), (param2Name, param2));
         }
 
         void ICustomAnalytic.CustomEvent<T1, T2, T3>(string eventName, string param1Name, T1 param1, string param2Name, T2 param2, string param3Name, T3 param3)
         {
-            FirebaseAnalytics.LogEvent(eventName, CreateParameter<T1>(param1Name, param1), CreateParameter<T2>(param2Name, param2), CreateParameter<T3>(param3Name, param3));
+            LogCustomEvent(eventName, (param1Name, param1), (param2Name, param2), (param3Name, param3));
         }
 
-        void IAnalyticHandler.SetABTestTag(string abTestTag)
+        void ICustomAnalytic.CustomEvent<T1, T2, T3, T4>(string eventName, string param1Name, T1 param1, string param2Name, T2 param2, string param3Name, T3 param3, string param4Name, T4 param4)
         {
+            LogCustomEvent(eventName, (param1Name, param1), (param2Name, param2), (param3Name, param3), (param4Name, param4));
         }
 
-        void IShopAnalytic.ShopOpen(string location)
+        void ICustomAnalytic.CustomEvent(string eventName, params (string paramName, IConvertible param)[] items)
         {
-            FirebaseAnalytics.LogEvent(FirebaseAnalytics.EventScreenView, new Parameter(FirebaseAnalytics.ParameterScreenName, "Shop"), new Parameter(FirebaseAnalytics.ParameterShipping, location));
+            LogCustomEvent(eventName, items);
         }
 
-        void IShopAnalytic.ShopPackClick(string itemName, string location)
+        private static void LogCustomEvent(string eventName, params (string paramName, IConvertible param)[] items)
         {
-            FirebaseAnalytics.LogEvent(FirebaseAnalytics.EventAddToCart, new Parameter(FirebaseAnalytics.ParameterItemName, itemName), new Parameter(FirebaseAnalytics.ParameterShipping, location));
+            var parameters = new Parameter[items.Length];
+            for (int i = 0; i < items.Length; i++)
+                parameters[i] = CreateParameter(items[i].paramName, items[i].param);
+
+            FirebaseAnalytics.LogEvent(eventName, parameters);
         }
 
-        void IShopAnalytic.PurchaseShopPack(string itemName, string purchaseId, string currencyId, float price, string location, string transactionId)
+        private static Parameter CreateParameter(string name, IConvertible value)
         {
-            FirebaseAnalytics.LogEvent(FirebaseAnalytics.EventPurchase, new Parameter(FirebaseAnalytics.ParameterItemName, itemName), new Parameter(FirebaseAnalytics.ParameterItemId, purchaseId), new Parameter(FirebaseAnalytics.ParameterCurrency, currencyId), new Parameter(FirebaseAnalytics.ParameterValue, price), new Parameter(FirebaseAnalytics.ParameterShipping, location));
+            switch (value?.GetTypeCode())
+            {
+                case TypeCode.Byte:
+                case TypeCode.SByte:
+                case TypeCode.Int16:
+                case TypeCode.UInt16:
+                case TypeCode.Int32:
+                case TypeCode.UInt32:
+                case TypeCode.Int64:
+                    return new Parameter(name, value.ToInt64(CultureInfo.InvariantCulture));
+                case TypeCode.Single:
+                case TypeCode.Double:
+                case TypeCode.Decimal:
+                    return new Parameter(name, value.ToDouble(CultureInfo.InvariantCulture));
+                default:
+                    return new Parameter(name, Convert.ToString(value, CultureInfo.InvariantCulture));
+            }
+        }
+
+        void IShopAnalytic.ShopOpen(string placement)
+        {
+            LogCustomEvent(FirebaseAnalytics.EventScreenView,
+                (FirebaseAnalytics.ParameterScreenName, "Shop"), ("placement", placement));
+        }
+
+        void IShopAnalytic.ShopPackClick(string sku, string packName)
+        {
+            FirebaseAnalytics.LogEvent(FirebaseAnalytics.EventAddToCart, CreatePurchaseItem(sku, packName));
+        }
+
+        void IShopAnalytic.PurchaseStartSuccess(string sku, string packName, string currency, double price, string orderId)
+        {
+            LogCustomEvent("purchase_start_success",
+                (FirebaseAnalytics.ParameterItemID, sku), (FirebaseAnalytics.ParameterItemName, packName),
+                (FirebaseAnalytics.ParameterCurrency, currency), (FirebaseAnalytics.ParameterPrice, price),
+                (FirebaseAnalytics.ParameterTransactionID, orderId));
+        }
+
+        void IShopAnalytic.PurchaseStartFailed(string sku, string packName, string reason)
+        {
+            LogCustomEvent("purchase_start_failed",
+                (FirebaseAnalytics.ParameterItemID, sku), (FirebaseAnalytics.ParameterItemName, packName), ("reason", reason));
+        }
+
+        void IShopAnalytic.PurchaseSuccessResult(string sku, string packName, string currency, double price, string orderId)
+        {
+            LogCustomEvent("purchase_success_result",
+                (FirebaseAnalytics.ParameterItemID, sku), (FirebaseAnalytics.ParameterItemName, packName),
+                (FirebaseAnalytics.ParameterCurrency, currency), (FirebaseAnalytics.ParameterPrice, price),
+                (FirebaseAnalytics.ParameterTransactionID, orderId));
+        }
+
+        void IShopAnalytic.PurchaseFailedResult(string sku, string packName, string currency, double price, string orderId, string reason)
+        {
+            LogCustomEvent("purchase_failed_result",
+                (FirebaseAnalytics.ParameterItemID, sku), (FirebaseAnalytics.ParameterItemName, packName),
+                (FirebaseAnalytics.ParameterCurrency, currency), (FirebaseAnalytics.ParameterPrice, price),
+                (FirebaseAnalytics.ParameterTransactionID, orderId), ("reason", reason));
+        }
+
+        void IShopAnalytic.PurchaseComplete(string sku, string packName, string currency, double price, string orderId)
+        {
+            FirebaseAnalytics.LogEvent(FirebaseAnalytics.EventPurchase,
+                CreatePurchaseItem(sku, packName, price),
+                new Parameter(FirebaseAnalytics.ParameterCurrency, currency),
+                new Parameter(FirebaseAnalytics.ParameterValue, price),
+                new Parameter(FirebaseAnalytics.ParameterTransactionID, orderId));
+        }
+
+        private static Parameter CreatePurchaseItem(string sku, string packName, double? price = null)
+        {
+            var item = new Dictionary<string, object>
+            {
+                { FirebaseAnalytics.ParameterItemID, sku },
+                { FirebaseAnalytics.ParameterItemName, packName },
+                { FirebaseAnalytics.ParameterQuantity, 1L }
+            };
+            if (price.HasValue)
+                item.Add(FirebaseAnalytics.ParameterPrice, price.Value);
+
+            return new Parameter(FirebaseAnalytics.ParameterItems, new[] { item });
         }
 
         void IResourceAnalytic.EarnCurrency(string currencyType, int count, string earnType, string gainType)
         {
-            FirebaseAnalytics.LogEvent(FirebaseAnalytics.EventEarnVirtualCurrency, new Parameter(FirebaseAnalytics.ParameterVirtualCurrencyName, currencyType), new Parameter(FirebaseAnalytics.ParameterValue, count), new Parameter(FirebaseAnalytics.ParameterMethod, earnType), new Parameter("GainType", gainType));
+            LogCustomEvent(FirebaseAnalytics.EventEarnVirtualCurrency,
+                (FirebaseAnalytics.ParameterVirtualCurrencyName, currencyType), (FirebaseAnalytics.ParameterValue, count),
+                (FirebaseAnalytics.ParameterMethod, earnType), ("GainType", gainType));
         }
 
-        void IResourceAnalytic.SpendCurrency(string currencyType, int count, string action, string type)
+        void IResourceAnalytic.SpendCurrency(string currencyType, int count, string spendType, string spendMeta)
         {
-            FirebaseAnalytics.LogEvent(FirebaseAnalytics.EventSpendVirtualCurrency, new Parameter(FirebaseAnalytics.ParameterVirtualCurrencyName, currencyType), new Parameter(FirebaseAnalytics.ParameterValue, count), new Parameter(FirebaseAnalytics.ParameterMethod, action), new Parameter("Type", type));
+            LogCustomEvent(FirebaseAnalytics.EventSpendVirtualCurrency,
+                (FirebaseAnalytics.ParameterVirtualCurrencyName, currencyType), (FirebaseAnalytics.ParameterValue, count),
+                (FirebaseAnalytics.ParameterMethod, spendType), ("Type", spendMeta));
         }
 
-        void IShopAnalytic.PurchaseShopPack(string packId)
+        void ILevelAnalytic.StartLevel(string levelId, int levelIndex, int? score)
         {
-            FirebaseAnalytics.LogEvent("Purchase", new Parameter(FirebaseAnalytics.ParameterItemId, packId));
+            LogLevelEvent("level_start", levelId, levelIndex, score);
         }
 
-        void ILevelAnalytic.StartLevel(string levelId, int levelIndex)
+        void ILevelAnalytic.LevelCompleted(string levelId, int levelIndex, int? score)
         {
-            FirebaseAnalytics.LogEvent("level_start", new Parameter("level_name", levelId), new Parameter("level_number", levelIndex));
+            LogLevelEvent("level_finish", levelId, levelIndex, score);
         }
 
-        void ILevelAnalytic.LevelCompleted(string levelId, int levelIndex)
+        void ILevelAnalytic.LevelFailed(string levelId, int levelIndex, int? score)
         {
-            FirebaseAnalytics.LogEvent("level_finish", new Parameter("level_name", levelId), new Parameter("level_number", levelIndex));
+            LogLevelEvent("level_fail", levelId, levelIndex, score);
         }
 
-        private Parameter CreateParameter<T>(string paramName, T param) where T : IConvertible
+        private static void LogLevelEvent(string eventName, string levelId, int levelIndex, int? score)
         {
-            if (param is float)
-            {
-                return new Parameter(paramName, param.ToSingle(CultureInfo.CurrentCulture.NumberFormat));
-            }
-            else if (param is double)
-            {
-                return new Parameter(paramName, param.ToDouble(CultureInfo.CurrentCulture.NumberFormat));
-            }
-            else if (param is int)
-            {
-                return new Parameter(paramName, param.ToInt32(CultureInfo.CurrentCulture.NumberFormat));
-            }
-            else if (param is long)
-            {
-                return new Parameter(paramName, param.ToInt64(CultureInfo.CurrentCulture.NumberFormat));
-            }
+            if (score.HasValue)
+                LogCustomEvent(eventName, ("level_name", levelId), ("level_number", levelIndex), ("score", score.Value));
             else
-                return new Parameter(paramName, param.ToString());
+                LogCustomEvent(eventName, ("level_name", levelId), ("level_number", levelIndex));
         }
     }
-#endif
 }
+#endif

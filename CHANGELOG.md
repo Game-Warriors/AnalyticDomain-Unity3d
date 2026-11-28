@@ -1,3 +1,10 @@
+  version : 0.2.0
+  - Updated all five sample handlers to use string provider IDs and the current analytics interfaces.
+  - Added task and coroutine loading support to the samples and fixed runtime dispatch for handler coroutines.
+  - Updated shop handlers to track the purchase lifecycle and report revenue on completion. Shop pack clicks now pass the SKU and pack name.
+  - Enabled the sample assembly in the Editor and player builds. Each handler still requires its provider's scripting define.
+  - The Firebase sample's purchase payload requires Firebase Unity SDK 12.4 or later.
+
   version : 0.1.8
   adding WaitForLoadingCoroutine method in analytic system class to capable for loading handlers by IEnumerator
 

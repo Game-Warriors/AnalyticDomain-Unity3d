@@ -57,7 +57,7 @@ namespace GameWarriors.AnalyticDomain.Core
                     ICustomAnalytic tmp = _analyticHandlers[i] as ICustomAnalytic;
                     if (tmp != null)
                         yield return tmp;
-                } 
+                }
             }
         }
 
